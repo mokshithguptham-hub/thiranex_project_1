@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ledger — Sales &amp; Revenue Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-paper:#F3F0E8;
+    --ink:#1B2430;
+    --ink-soft:#5B6472;
+    --teal:#2F6F5E;
+    --teal-soft:#E3EEE9;
+    --amber:#C98A2C;
+    --amber-soft:#F5E9D6;
+    --coral:#B4544A;
+    --coral-soft:#F5E3E0;
+    --line:#D8D3C6;
+    --card-bg:#FFFFFF;
+    --shadow: 0 1px 2px rgba(27,36,48,0.06), 0 4px 14px rgba(27,36,48,0.05);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:'Inter',sans-serif;
+    background:var(--bg-paper);
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{ max-width:1400px; margin:0 auto; padding:0 24px 48px; }
+
+  /* ---------- Signature: ledger tape header ---------- */
+  .tape-wrap{
+    position:relative;
+    margin:0 -24px 28px;
+    background:var(--ink);
+    overflow:hidden;
+  }
+  .tape-wrap::before, .tape-wrap::after{
+    content:"";
+    position:absolute; left:0; right:0; height:10px;
+    background-image: radial-gradient(circle at 10px 5px, var(--bg-paper) 5px, transparent 5.5px);
+    background-size:20px 10px;
+    background-repeat:repeat-x;
+    z-index:2;
+  }
+  .tape-wrap::before{ top:-1px; }
+  .tape-wrap::after{ bottom:-1px; transform:rotate(180deg); }
+  .tape-inner{ padding:22px 24px 26px; }
+  .brand-row{ display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px;}
+  .brand{
+    font-family:'Archivo',sans-serif; font-weight:800; font-size:26px; color:#FBFAF7;
+    letter-spacing:0.01em;
+  }
+  .brand span{ color:var(--amber); }
+  .brand-sub{ font-family:'JetBrains Mono',monospace; font-size:11.5px; color:#B9BFC8; letter-spacing:0.06em; text-transform:uppercase;}
+  .ticker{
+    border-top:1px dashed #3A4453; border-bottom:1px dashed #3A4453;
+    padding:12px 0; overflow:hidden; white-space:nowrap; position:relative;
+  }
+  .ticker-track{ display:inline-flex; gap:48px; animation:scroll 28s linear infinite; }
+  .ticker-wrap:hover .ticker-track{ animation-play-state:paused; }
+  @keyframes scroll{ from{transform:translateX(0);} to{transform:translateX(-50%);} }
+  .tick-item{ font-family:'JetBrains Mono',monospace; font-size:13.5px; color:#E8E6DE; display:inline-flex; gap:8px; align-items:baseline; }
+  .tick-item b{ color:#FBFAF7; font-size:15px; }
+  .tick-label{ color:#8B93A0; text-transform:uppercase; letter-spacing:0.05em; font-size:10.5px; }
+  .tick-up{ color:#7FC9AE; }
+  .tick-down{ color:#E29088; }
+
+  /* ---------- Layout ---------- */
+  .layout{ display:grid; grid-template-columns:260px 1fr; gap:22px; align-items:start; }
+  @media (max-width:920px){ .layout{ grid-template-columns:1fr; } }
+
+  .panel{ background:var(--card-bg); border:1px solid var(--line); border-radius:10px; box-shadow:var(--shadow); }
+  .panel + .panel{ margin-top:18px; }
+  .panel-head{
+    padding:14px 16px 10px; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .panel-title{ font-family:'Archivo',sans-serif; font-weight:700; font-size:12.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-soft); }
+  .panel-body{ padding:14px 16px 18px; }
+
+  /* ---------- Sidebar controls ---------- */
+  .sidebar{ position:sticky; top:16px; }
+  .field{ margin-bottom:14px; }
+  .field label{ display:block; font-size:11.5px; font-weight:600; color:var(--ink-soft); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px; }
+  input[type=date], input[type=text], select{
+    width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
+    font-family:'Inter',sans-serif; font-size:13px; color:var(--ink); background:#FBFAF7;
+  }
+  input[type=date]:focus, input[type=text]:focus, select:focus{ outline:2px solid var(--teal); outline-offset:1px; }
+  .date-row{ display:flex; gap:8px; }
+
+  .chip-group{ display:flex; flex-wrap:wrap; gap:6px; }
+  .chip{
+    font-family:'JetBrains Mono',monospace; font-size:11.5px; padding:6px 10px; border-radius:16px;
+    border:1px solid var(--line); background:#FBFAF7; color:var(--ink-soft); cursor:pointer; user-select:none;
+    transition:all .12s ease;
+  }
+  .chip:hover{ border-color:var(--teal); color:var(--ink); }
+  .chip.active{ background:var(--teal); border-color:var(--teal); color:#fff; }
+
+  .btn{
+    width:100%; padding:9px 12px; border-radius:6px; border:1px solid var(--ink); background:var(--ink); color:#FBFAF7;
+    font-family:'Archivo',sans-serif; font-weight:600; font-size:12.5px; letter-spacing:0.02em; cursor:pointer;
+    text-transform:uppercase;
+  }
+  .btn:hover{ background:#2A3546; }
+  .btn.ghost{ background:transparent; color:var(--ink); border:1px solid var(--line); }
+  .btn.ghost:hover{ border-color:var(--ink); }
+  .upload-zone{
+    border:1.5px dashed var(--line); border-radius:8px; padding:16px 10px; text-align:center; cursor:pointer;
+    font-size:12px; color:var(--ink-soft); background:#FBFAF7; transition:all .12s ease;
+  }
+  .upload-zone:hover{ border-color:var(--teal); color:var(--teal); }
+  .upload-zone strong{ display:block; color:var(--ink); font-family:'Archivo',sans-serif; font-size:13px; margin-bottom:4px; }
+  .file-status{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--teal); margin-top:8px; }
+  .hint{ font-size:11px; color:var(--ink-soft); line-height:1.5; margin-top:8px; }
+
+  /* ---------- KPI cards ---------- */
+  .kpi-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:18px; }
+  @media (max-width:920px){ .kpi-grid{ grid-template-columns:repeat(2,1fr); } }
+  .kpi-card{ background:var(--card-bg); border:1px solid var(--line); border-radius:10px; padding:16px 16px 14px; box-shadow:var(--shadow); position:relative; overflow:hidden; }
+  .kpi-card::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--accent,var(--teal)); }
+  .kpi-label{ font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); font-weight:600; margin-bottom:8px; }
+  .kpi-value{ font-family:'JetBrains Mono',monospace; font-weight:700; font-size:26px; color:var(--ink); line-height:1.1; }
+  .kpi-sub{ font-size:11.5px; color:var(--ink-soft); margin-top:6px; }
+  .kpi-sub.up{ color:var(--teal); } .kpi-sub.down{ color:var(--coral); }
+
+  /* ---------- Charts grid ---------- */
+  .charts-grid{ display:grid; grid-template-columns:1.4fr 1fr; gap:18px; margin-bottom:18px; }
+  @media (max-width:920px){ .charts-grid{ grid-template-columns:1fr; } }
+  .chart-box{ position:relative; height:280px; }
+  .chart-box.small{ height:240px; }
+
+  /* ---------- Table ---------- */
+  table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  thead th{
+    text-align:left; padding:8px 10px; font-family:'Archivo',sans-serif; font-size:10.5px; text-transform:uppercase;
+    letter-spacing:0.05em; color:var(--ink-soft); border-bottom:2px solid var(--ink); cursor:pointer; user-select:none;
+    white-space:nowrap;
+  }
+  thead th:hover{ color:var(--ink); }
+  tbody td{ padding:7px 10px; border-bottom:1px solid var(--line); font-family:'JetBrains Mono',monospace; }
+  tbody tr:hover{ background:#FBFAF7; }
+  .cat-tag{ font-family:'Inter',sans-serif; font-size:11px; padding:2px 8px; border-radius:10px; background:var(--teal-soft); color:var(--teal); font-weight:600; }
+  .table-scroll{ max-height:340px; overflow:auto; border-radius:6px; }
+  .table-foot{ display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:11.5px; color:var(--ink-soft); }
+  .page-btns{ display:flex; gap:6px; }
+  .page-btns button{ border:1px solid var(--line); background:#FBFAF7; border-radius:5px; padding:4px 9px; cursor:pointer; font-family:'JetBrains Mono',monospace; font-size:11.5px; }
+  .page-btns button:disabled{ opacity:0.4; cursor:not-allowed; }
+
+  .top-list{ list-style:none; margin:0; padding:0; }
+  .top-list li{ display:flex; align-items:center; justify-content:space-between; padding:9px 0; border-bottom:1px solid var(--line); }
+  .top-list li:last-child{ border-bottom:none; }
+  .top-rank{ font-family:'JetBrains Mono',monospace; font-weight:700; color:var(--amber); width:22px; }
+  .top-name{ flex:1; font-size:13px; font-weight:500; padding:0 8px; }
+  .top-val{ font-family:'JetBrains Mono',monospace; font-size:12.5px; color:var(--ink-soft); }
+
+  .empty-note{ text-align:center; color:var(--ink-soft); font-size:12.5px; padding:24px 0; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="tape-wrap">
+    <div class="tape-inner">
+      <div class="brand-row">
+        <div class="brand">LEDGER<span>·</span>Sales &amp; Revenue</div>
+        <div class="brand-sub" id="rangeLabel">All transactions</div>
+      </div>
+      <div class="ticker ticker-wrap">
+        <div class="ticker-track" id="tickerTrack"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Import Data</span></div>
+        <div class="panel-body">
+          <div class="upload-zone" id="uploadZone">
+            <strong>Drop file or click</strong>
+            CSV or XLSX — columns: date, product, category, quantity, price
+          </div>
+          <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" style="display:none">
+          <div class="file-status" id="fileStatus"></div>
+          <button class="btn ghost" id="sampleBtn" style="margin-top:10px;">Load sample data</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Filters</span></div>
+        <div class="panel-body">
+          <div class="field">
+            <label>Date range</label>
+            <div class="date-row">
+              <input type="date" id="dateFrom">
+              <input type="date" id="dateTo">
+            </div>
+          </div>
+          <div class="field">
+            <label>Category</label>
+            <div class="chip-group" id="categoryChips"></div>
+          </div>
+          <div class="field">
+            <label>Search product</label>
+            <input type="text" id="productSearch" placeholder="e.g. Aurora Headphones">
+          </div>
+          <button class="btn" id="resetBtn">Reset filters</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN -->
+    <div class="main">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="charts-grid">
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">Revenue Trend</span></div>
+          <div class="panel-body"><div class="chart-box"><canvas id="trendChart"></canvas></div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">Revenue by Category</span></div>
+          <div class="panel-body"><div class="chart-box"><canvas id="catChart"></canvas></div></div>
+        </div>
+      </div>
+
+      <div class="charts-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">Top Products by Revenue</span></div>
+          <div class="panel-body"><div class="chart-box small"><canvas id="topChart"></canvas></div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">Top Performers</span></div>
+          <div class="panel-body"><ul class="top-list" id="topList"></ul></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">Transactions</span>
+          <span class="brand-sub" id="rowCount" style="color:var(--ink-soft)"></span>
+        </div>
+        <div class="panel-body">
+          <div class="table-scroll">
+            <table id="dataTable">
+              <thead>
+                <tr>
+                  <th data-key="date">Date</th>
+                  <th data-key="product">Product</th>
+                  <th data-key="category">Category</th>
+                  <th data-key="quantity">Qty</th>
+                  <th data-key="price">Price</th>
+                  <th data-key="revenue">Revenue</th>
+                </tr>
+              </thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span id="pageInfo"></span>
+            <div class="page-btns">
+              <button id="prevPage">‹ Prev</button>
+              <button id="nextPage">Next ›</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---------------- State ----------------
+  let rawData = [];      // all transactions {date(Date), product, category, quantity, price, revenue}
+  let filtered = [];
+  let activeCategories = new Set();
+  let sortKey = 'date', sortDir = -1;
+  let page = 1;
+  const PAGE_SIZE = 12;
+  let trendChart, catChart, topChart;
+
+  const fmtMoney = n => '$' + n.toLocaleString('en-US', {maximumFractionDigits:0});
+  const fmtMoney2 = n => '$' + n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+
+  const CHART_COLORS = ['#2F6F5E','#C98A2C','#B4544A','#4A6FA5','#8B6BAE','#5B6472'];
+
+  // ---------------- Sample data generation ----------------
+  function generateSample(){
+    const categories = {
+      'Audio': ['Aurora Headphones','Nimbus Earbuds','Basslight Speaker','Echo Soundbar'],
+      'Wearables': ['Pulse Fitness Band','Orbit Smartwatch','Flux Ring'],
+      'Home': ['Lumen Desk Lamp','Cascade Diffuser','Haven Air Purifier'],
+      'Accessories': ['Voyager Backpack','Slate Wallet','Anchor Phone Stand'],
+      'Office': ['Keystone Keyboard','Glide Mouse','Summit Monitor Arm']
+    };
+    const priceMap = {
+      'Aurora Headphones':129,'Nimbus Earbuds':79,'Basslight Speaker':159,'Echo Soundbar':219,
+      'Pulse Fitness Band':59,'Orbit Smartwatch':249,'Flux Ring':189,
+      'Lumen Desk Lamp':45,'Cascade Diffuser':39,'Haven Air Purifier':189,
+      'Voyager Backpack':89,'Slate Wallet':35,'Anchor Phone Stand':19,
+      'Keystone Keyboard':99,'Glide Mouse':49,'Summit Monitor Arm':69
+    };
+    const start = new Date(); start.setMonth(start.getMonth()-11); start.setDate(1);
+    const rows = [];
+    let day = new Date(start);
+    const today = new Date();
+    // seasonal-ish random walk
+    while(day <= today){
+      const catKeys = Object.keys(categories);
+      const txCount = 2 + Math.floor(Math.random()*5);
+      for(let i=0;i<txCount;i++){
+        const cat = catKeys[Math.floor(Math.random()*catKeys.length)];
+        const prods = categories[cat];
+        const prod = prods[Math.floor(Math.random()*prods.length)];
+        const basePrice = priceMap[prod];
+        const monthIdx = day.getMonth();
+        const seasonal = 1 + 0.25*Math.sin((monthIdx/12)*2*Math.PI + 1);
+        const qty = Math.max(1, Math.round((1+Math.random()*4)*seasonal));
+        const price = basePrice * (0.95+Math.random()*0.1);
+        rows.push({
+          date: new Date(day),
+          product: prod,
+          category: cat,
+          quantity: qty,
+          price: +price.toFixed(2),
+          revenue: +(price*qty).toFixed(2)
+        });
+      }
+      day.setDate(day.getDate()+2);
+    }
+    return rows;
+  }
+
+  // ---------------- Import parsing ----------------
+  function normalizeRow(obj){
+    const keys = Object.keys(obj).reduce((m,k)=>{ m[k.trim().toLowerCase()] = obj[k]; return m; },{});
+    const pick = (...names) => { for(const n of names){ if(keys[n]!==undefined && keys[n]!=='') return keys[n]; } return undefined; };
+    const rawDate = pick('date','order date','transaction date','purchase date');
+    const product = pick('product','item','product name','sku');
+    const category = pick('category','product category','type') || 'Uncategorized';
+    let quantity = pick('quantity','qty','units','units sold');
+    let price = pick('price','unit price','unit cost');
+    let revenue = pick('revenue','sales','total','amount','total revenue');
+
+    quantity = quantity!==undefined ? parseFloat(quantity) : undefined;
+    price = price!==undefined ? parseFloat(String(price).replace(/[^0-9.\-]/g,'')) : undefined;
+    revenue = revenue!==undefined ? parseFloat(String(revenue).replace(/[^0-9.\-]/g,'')) : undefined;
+
+    if(revenue===undefined && quantity!==undefined && price!==undefined) revenue = quantity*price;
+    if(price===undefined && revenue!==undefined && quantity) price = revenue/quantity;
+    if(quantity===undefined) quantity = 1;
+    if(price===undefined && revenue!==undefined) price = revenue;
+    if(revenue===undefined) return null;
+
+    let d = rawDate ? new Date(rawDate) : null;
+    if(!d || isNaN(d.getTime())) d = new Date();
+
+    if(!product) return null;
+
+    return { date:d, product:String(product), category:String(category), quantity:+quantity||1, price:+price||0, revenue:+revenue||0 };
+  }
+
+  function ingestRows(arr){
+    const cleaned = arr.map(normalizeRow).filter(Boolean);
+    if(cleaned.length===0){
+      document.getElementById('fileStatus').textContent = 'No valid rows found — check column names.';
+      document.getElementById('fileStatus').style.color = 'var(--coral)';
+      return;
+    }
+    rawData = cleaned;
+    document.getElementById('fileStatus').textContent = `Loaded ${cleaned.length} transactions.`;
+    document.getElementById('fileStatus').style.color = 'var(--teal)';
+    initFromData();
+  }
+
+  document.getElementById('fileInput').addEventListener('change', e=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    if(ext==='csv'){
+      Papa.parse(file, { header:true, skipEmptyLines:true, complete: res => ingestRows(res.data) });
+    } else {
+      const reader = new FileReader();
+      reader.onload = evt => {
+        const wb = XLSX.read(evt.target.result, {type:'binary', cellDates:true});
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json(sheet, {defval:''});
+        ingestRows(json);
+      };
+      reader.readAsBinaryString(file);
+    }
+  });
+  document.getElementById('uploadZone').addEventListener('click', ()=> document.getElementById('fileInput').click());
+  document.getElementById('uploadZone').addEventListener('dragover', e=>{ e.preventDefault(); });
+  document.getElementById('uploadZone').addEventListener('drop', e=>{
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if(file){ const dt = new DataTransfer(); dt.items.add(file); document.getElementById('fileInput').files = dt.files;
+      document.getElementById('fileInput').dispatchEvent(new Event('change')); }
+  });
+  document.getElementById('sampleBtn').addEventListener('click', ()=>{
+    rawData = generateSample();
+    document.getElementById('fileStatus').textContent = `Loaded ${rawData.length} sample transactions.`;
+    document.getElementById('fileStatus').style.color = 'var(--teal)';
+    initFromData();
+  });
+
+  // ---------------- Filters setup ----------------
+  function initFromData(){
+    const cats = [...new Set(rawData.map(r=>r.category))].sort();
+    activeCategories = new Set(cats);
+    const chipWrap = document.getElementById('categoryChips');
+    chipWrap.innerHTML = '';
+    cats.forEach(c=>{
+      const chip = document.createElement('div');
+      chip.className = 'chip active';
+      chip.textContent = c;
+      chip.addEventListener('click', ()=>{
+        if(activeCategories.has(c)){ activeCategories.delete(c); chip.classList.remove('active'); }
+        else { activeCategories.add(c); chip.classList.add('active'); }
+        applyFilters();
+      });
+      chipWrap.appendChild(chip);
+    });
+    const dates = rawData.map(r=>r.date.getTime());
+    const minD = new Date(Math.min(...dates)), maxD = new Date(Math.max(...dates));
+    document.getElementById('dateFrom').value = minD.toISOString().slice(0,10);
+    document.getElementById('dateTo').value = maxD.toISOString().slice(0,10);
+    applyFilters();
+  }
+
+  function applyFilters(){
+    const from = document.getElementById('dateFrom').value ? new Date(document.getElementById('dateFrom').value) : null;
+    const to = document.getElementById('dateTo').value ? new Date(document.getElementById('dateTo').value) : null;
+    if(to) to.setHours(23,59,59,999);
+    const search = document.getElementById('productSearch').value.trim().toLowerCase();
+
+    filtered = rawData.filter(r=>{
+      if(from && r.date < from) return false;
+      if(to && r.date > to) return false;
+      if(!activeCategories.has(r.category)) return false;
+      if(search && !r.product.toLowerCase().includes(search)) return false;
+      return true;
+    });
+    page = 1;
+    renderAll();
+  }
+
+  document.getElementById('dateFrom').addEventListener('change', applyFilters);
+  document.getElementById('dateTo').addEventListener('change', applyFilters);
+  document.getElementById('productSearch').addEventListener('input', applyFilters);
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    document.getElementById('productSearch').value='';
+    if(rawData.length) initFromData();
+  });
+
+  // ---------------- Rendering ----------------
+  function renderAll(){
+    renderTicker();
+    renderKPIs();
+    renderTrendChart();
+    renderCatChart();
+    renderTopChart();
+    renderTopList();
+    renderTable();
+    const from = document.getElementById('dateFrom').value, to = document.getElementById('dateTo').value;
+    document.getElementById('rangeLabel').textContent = from && to ? `${from} → ${to}` : 'All transactions';
+  }
+
+  function computeKPIs(data){
+    const totalRevenue = data.reduce((s,r)=>s+r.revenue,0);
+    const totalUnits = data.reduce((s,r)=>s+r.quantity,0);
+    const orders = data.length;
+    const aov = orders ? totalRevenue/orders : 0;
+    const byProduct = {};
+    data.forEach(r=>{ byProduct[r.product]=(byProduct[r.product]||0)+r.revenue; });
+    let topProduct = null, topVal = 0;
+    Object.entries(byProduct).forEach(([p,v])=>{ if(v>topVal){ topVal=v; topProduct=p; } });
+    return { totalRevenue, totalUnits, orders, aov, topProduct, topVal };
+  }
+
+  function renderTicker(){
+    const k = computeKPIs(filtered);
+    const items = [
+      {label:'Total Revenue', val: fmtMoney(k.totalRevenue)},
+      {label:'Units Sold', val: k.totalUnits.toLocaleString()},
+      {label:'Orders', val: k.orders.toLocaleString()},
+      {label:'Avg Order Value', val: fmtMoney2(k.aov)},
+      {label:'Top Product', val: k.topProduct ? k.topProduct : '—'},
+    ];
+    const html = items.map(it=>`<span class="tick-item"><span class="tick-label">${it.label}</span><b>${it.val}</b></span>`).join('');
+    document.getElementById('tickerTrack').innerHTML = html + html; // duplicate for seamless scroll
+  }
+
+  function renderKPIs(){
+    const k = computeKPIs(filtered);
+    // trend vs previous equal-length period
+    const from = new Date(document.getElementById('dateFrom').value);
+    const to = new Date(document.getElementById('dateTo').value);
+    const spanMs = to - from;
+    const prevTo = new Date(from.getTime() - 1);
+    const prevFrom = new Date(from.getTime() - spanMs - 1);
+    const prevData = rawData.filter(r=> r.date>=prevFrom && r.date<=prevTo && activeCategories.has(r.category));
+    const prevK = computeKPIs(prevData);
+    const pctChange = (curr,prev) => prev>0 ? ((curr-prev)/prev*100) : (curr>0?100:0);
+
+    const cards = [
+      { label:'Total Revenue', value: fmtMoney(k.totalRevenue), accent:'var(--teal)', change: pctChange(k.totalRevenue, prevK.totalRevenue) },
+      { label:'Units Sold', value: k.totalUnits.toLocaleString(), accent:'var(--amber)', change: pctChange(k.totalUnits, prevK.totalUnits) },
+      { label:'Avg Order Value', value: fmtMoney2(k.aov), accent:'var(--coral)', change: pctChange(k.aov, prevK.aov) },
+      { label:'Top Product', value: k.topProduct||'—', accent:'#4A6FA5', sub: k.topProduct ? fmtMoney(k.topVal)+' revenue' : 'No data' },
+    ];
+    document.getElementById('kpiGrid').innerHTML = cards.map(c=>{
+      let subHtml;
+      if(c.sub){ subHtml = `<div class="kpi-sub">${c.sub}</div>`; }
+      else {
+        const dir = c.change>=0 ? 'up':'down';
+        const arrow = c.change>=0 ? '▲':'▼';
+        subHtml = `<div class="kpi-sub ${dir}">${arrow} ${Math.abs(c.change).toFixed(1)}% vs prior period</div>`;
+      }
+      return `<div class="kpi-card" style="--accent:${c.accent}">
+        <div class="kpi-label">${c.label}</div>
+        <div class="kpi-value" style="font-size:${c.label==='Top Product'?'17px':'26px'}">${c.value}</div>
+        ${subHtml}
+      </div>`;
+    }).join('');
+  }
+
+  function monthKey(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+  function monthLabel(key){ const [y,m]=key.split('-'); return new Date(+y,+m-1,1).toLocaleDateString('en-US',{month:'short',year:'2-digit'}); }
+
+  function renderTrendChart(){
+    const byMonth = {};
+    filtered.forEach(r=>{ const k=monthKey(r.date); byMonth[k]=(byMonth[k]||0)+r.revenue; });
+    const keys = Object.keys(byMonth).sort();
+    const labels = keys.map(monthLabel);
+    const data = keys.map(k=>byMonth[k]);
+
+    const ctx = document.getElementById('trendChart').getContext('2d');
+    if(trendChart) trendChart.destroy();
+    const gradient = ctx.createLinearGradient(0,0,0,260);
+    gradient.addColorStop(0,'rgba(47,111,94,0.28)');
+    gradient.addColorStop(1,'rgba(47,111,94,0.02)');
+    trendChart = new Chart(ctx, {
+      type:'line',
+      data:{ labels, datasets:[{
+        label:'Revenue', data, borderColor:'#2F6F5E', backgroundColor:gradient, fill:true,
+        tension:0.35, pointRadius:3, pointBackgroundColor:'#2F6F5E', borderWidth:2.5
+      }]},
+      options:{
+        responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label: c=> fmtMoney(c.parsed.y) } } },
+        scales:{
+          y:{ ticks:{ callback:v=>fmtMoney(v), font:{family:'JetBrains Mono',size:10.5} }, grid:{color:'#E7E3D8'} },
+          x:{ ticks:{ font:{family:'JetBrains Mono',size:10.5} }, grid:{display:false} }
+        }
+      }
+    });
+  }
+
+  function renderCatChart(){
+    const byCat = {};
+    filtered.forEach(r=>{ byCat[r.category]=(byCat[r.category]||0)+r.revenue; });
+    const labels = Object.keys(byCat);
+    const data = labels.map(l=>byCat[l]);
+    const ctx = document.getElementById('catChart').getContext('2d');
+    if(catChart) catChart.destroy();
+    catChart = new Chart(ctx, {
+      type:'doughnut',
+      data:{ labels, datasets:[{ data, backgroundColor:CHART_COLORS, borderColor:'#fff', borderWidth:2 }]},
+      options:{
+        responsive:true, maintainAspectRatio:false, cutout:'62%',
+        plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, font:{size:11,family:'Inter'} } },
+          tooltip:{ callbacks:{ label:c=> `${c.label}: ${fmtMoney(c.parsed)}` } } }
+      }
+    });
+  }
+
+  function renderTopChart(){
+    const byProduct = {};
+    filtered.forEach(r=>{ byProduct[r.product]=(byProduct[r.product]||0)+r.revenue; });
+    const sorted = Object.entries(byProduct).sort((a,b)=>b[1]-a[1]).slice(0,8);
+    const labels = sorted.map(s=>s[0]);
+    const data = sorted.map(s=>s[1]);
+    const ctx = document.getElementById('topChart').getContext('2d');
+    if(topChart) topChart.destroy();
+    topChart = new Chart(ctx, {
+      type:'bar',
+      data:{ labels, datasets:[{ data, backgroundColor:'#C98A2C', borderRadius:4, maxBarThickness:22 }]},
+      options:{
+        indexAxis:'y', responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:c=>fmtMoney(c.parsed.x) } } },
+        scales:{
+          x:{ ticks:{ callback:v=>fmtMoney(v), font:{family:'JetBrains Mono',size:10} }, grid:{color:'#E7E3D8'} },
+          y:{ ticks:{ font:{size:11,family:'Inter'} }, grid:{display:false} }
+        }
+      }
+    });
+  }
+
+  function renderTopList(){
+    const byProduct = {};
+    filtered.forEach(r=>{ byProduct[r.product]=(byProduct[r.product]||0)+r.revenue; });
+    const sorted = Object.entries(byProduct).sort((a,b)=>b[1]-a[1]).slice(0,6);
+    const list = document.getElementById('topList');
+    if(sorted.length===0){ list.innerHTML = '<div class="empty-note">No data for current filters.</div>'; return; }
+    list.innerHTML = sorted.map((s,i)=>`
+      <li><span class="top-rank">${i+1}</span><span class="top-name">${s[0]}</span><span class="top-val">${fmtMoney(s[1])}</span></li>
+    `).join('');
+  }
+
+  function renderTable(){
+    document.getElementById('rowCount').textContent = `${filtered.length} rows`;
+    const sorted = [...filtered].sort((a,b)=>{
+      let av=a[sortKey], bv=b[sortKey];
+      if(sortKey==='date'){ av=av.getTime(); bv=bv.getTime(); }
+      if(typeof av==='string') return av.localeCompare(bv)*sortDir;
+      return (av-bv)*sortDir;
+    });
+    const totalPages = Math.max(1, Math.ceil(sorted.length/PAGE_SIZE));
+    page = Math.min(page, totalPages);
+    const pageData = sorted.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
+    const tbody = document.getElementById('tableBody');
+    if(pageData.length===0){
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-note">No transactions match these filters.</td></tr>`;
+    } else {
+      tbody.innerHTML = pageData.map(r=>`
+        <tr>
+          <td>${r.date.toISOString().slice(0,10)}</td>
+          <td style="font-family:'Inter',sans-serif;">${r.product}</td>
+          <td><span class="cat-tag">${r.category}</span></td>
+          <td>${r.quantity}</td>
+          <td>${fmtMoney2(r.price)}</td>
+          <td>${fmtMoney2(r.revenue)}</td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('pageInfo').textContent = `Page ${page} of ${totalPages}`;
+    document.getElementById('prevPage').disabled = page<=1;
+    document.getElementById('nextPage').disabled = page>=totalPages;
+  }
+
+  document.querySelectorAll('#dataTable thead th').forEach(th=>{
+    th.addEventListener('click', ()=>{
+      const key = th.dataset.key;
+      if(sortKey===key) sortDir *= -1; else { sortKey=key; sortDir=1; }
+      renderTable();
+    });
+  });
+  document.getElementById('prevPage').addEventListener('click', ()=>{ if(page>1){ page--; renderTable(); } });
+  document.getElementById('nextPage').addEventListener('click', ()=>{ page++; renderTable(); });
+
+  // ---------------- Init ----------------
+  rawData = generateSample();
+  document.getElementById('fileStatus').textContent = `Showing ${rawData.length} sample transactions — import your own file anytime.`;
+  document.getElementById('fileStatus').style.color = 'var(--ink-soft)';
+  initFromData();
+})();
+</script>
+</body>
+</html>
